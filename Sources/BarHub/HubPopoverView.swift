@@ -1,0 +1,439 @@
+import Cocoa
+import SwiftUI
+import BarHubCore
+
+extension WidgetStatus {
+    var color: Color {
+        switch self {
+        case .ok: return .green
+        case .running: return .blue
+        case .warning: return .orange
+        case .error: return .red
+        case .stale: return .yellow
+        case .paused: return .secondary
+        }
+    }
+}
+
+struct HubPopoverView: View {
+    @ObservedObject var vm: HubViewModel
+    let onQuit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            Divider()
+            searchBar
+            Divider()
+            contentArea
+            Divider()
+            footerBar
+        }
+        .frame(width: 420, height: 560)
+        .background(.ultraThinMaterial)
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(vm.aggregate.status.color)
+                Text("BarHub")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+
+            statusSummaryPill
+
+            Spacer()
+
+            Button {
+                vm.refreshAll()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .buttonStyle(.borderless)
+            .help("Refresh all widgets")
+
+            Button {
+                NSWorkspace.shared.open(BarHubPaths.widgetsDir)
+            } label: {
+                Image(systemName: "folder")
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .buttonStyle(.borderless)
+            .help("Open widgets folder")
+
+            Button {
+                onQuit()
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .buttonStyle(.borderless)
+            .help("Quit BarHub")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var statusSummaryPill: some View {
+        let agg = vm.aggregate
+        let text: String = {
+            if agg.totalCount == 0 { return "No widgets" }
+            if agg.attentionCount > 0 { return "\(agg.attentionCount) attention" }
+            if agg.runningCount > 0 { return "\(agg.runningCount) running" }
+            return "\(agg.totalCount) active"
+        }()
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(agg.status.color)
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(agg.status.color.opacity(0.12), in: Capsule())
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                TextField("Filter widgets & items…", text: $vm.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                if !vm.query.isEmpty {
+                    Button {
+                        vm.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+
+            Picker("", selection: $vm.filter) {
+                ForEach(HubStatusFilter.allCases, id: \.self) { f in
+                    Text(f.rawValue).tag(f)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 170)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var contentArea: some View {
+        let list = vm.visibleWidgets
+        if vm.widgets.isEmpty {
+            emptyState
+        } else if list.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                Text("No matching widgets")
+                    .font(.system(size: 13, weight: .medium))
+                Text("Try clearing the search or switching filter to All.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(list) { widget in
+                        WidgetCardView(
+                            widget: widget,
+                            now: vm.now,
+                            isCollapsed: vm.collapsedIDs.contains(widget.id),
+                            runningActionID: vm.runningActionID,
+                            onToggleCollapse: { vm.toggleCollapse(widget.id) },
+                            onOpenItem: { vm.openItem($0) },
+                            onRunAction: { vm.execute($0) },
+                            onRemove: { vm.removeWidget(widget.id) }
+                        )
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ready for your tools")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Push any JSON widget to appear here — one icon for everything.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            let port = vm.serverPort ?? BarHubConfig.defaultPort
+            Text("""
+            curl -X PUT http://127.0.0.1:\(port)/v1/widgets/demo \\
+              -H 'Content-Type: application/json' \\
+              -d '{"id":"demo","title":"My Tool","status":"ok","summary":"Hello from API"}'
+            """)
+                .font(.system(size: 10.5, design: .monospaced))
+                .textSelection(.enabled)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+
+            Text("Or drop JSON files into ~/.local/state/barhub/widgets/<id>.json")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 8) {
+            if let toast = vm.toast {
+                Image(systemName: toast.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(toast.isError ? .red : .green)
+                Text(toast.text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(toast.isError ? .red : .primary)
+                    .lineLimit(1)
+            } else {
+                Text("127.0.0.1:\(vm.serverPort ?? BarHubConfig.defaultPort)")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("⌘⇧B")
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+}
+
+private struct WidgetCardView: View {
+    let widget: WidgetPayload
+    let now: Date
+    let isCollapsed: Bool
+    let runningActionID: String?
+    let onToggleCollapse: () -> Void
+    let onOpenItem: (WidgetItem) -> Void
+    let onRunAction: (WidgetAction) -> Void
+    let onRemove: () -> Void
+
+    @State private var hoveredItemID: String?
+
+    var body: some View {
+        let eff = widget.effectiveStatus(now: now)
+        VStack(alignment: .leading, spacing: 8) {
+            // Card header
+            HStack(spacing: 8) {
+                Button(action: onToggleCollapse) {
+                    HStack(spacing: 8) {
+                        Image(systemName: widget.icon ?? "cube.box")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(eff.color)
+                            .frame(width: 22, height: 22)
+                            .background(eff.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text(widget.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                if let badge = widget.badge, !badge.isEmpty {
+                                    Text(badge)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(eff.color)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(eff.color.opacity(0.14), in: Capsule())
+                                }
+                            }
+                            if let subtitle = widget.subtitle, !subtitle.isEmpty {
+                                Text(subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    if let updated = widget.updatedAt {
+                        Text(relativeAge(from: updated, to: now))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text(eff.displayLabel)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(eff.color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(eff.color.opacity(0.12), in: Capsule())
+
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .onTapGesture(perform: onToggleCollapse)
+                }
+            }
+
+            if !isCollapsed {
+                if let summary = widget.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let items = widget.items, !items.isEmpty {
+                    VStack(spacing: 3) {
+                        ForEach(items) { item in
+                            let clickable = item.url != nil || item.action != nil
+                            Button {
+                                if clickable { onOpenItem(item) }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Circle()
+                                        .fill((item.status ?? eff).color)
+                                        .frame(width: 6, height: 6)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if let sub = item.subtitle, !sub.isEmpty {
+                                            Text(sub)
+                                                .font(.system(size: 10.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                    if let badge = item.badge, !badge.isEmpty {
+                                        Text(badge)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.primary.opacity(0.06), in: Capsule())
+                                    }
+                                    if clickable {
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
+                                .background(
+                                    hoveredItemID == item.id && clickable
+                                        ? Color.primary.opacity(0.07)
+                                        : Color.primary.opacity(0.025),
+                                    in: RoundedRectangle(cornerRadius: 6)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { inside in hoveredItemID = inside ? item.id : nil }
+                        }
+                    }
+                }
+
+                if let actions = widget.actions, !actions.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(actions) { action in
+                            actionButton(action)
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 2)
+                }
+            }
+        }
+        .padding(11)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11)
+                .strokeBorder(
+                    eff.needsAttention ? eff.color.opacity(0.35) : Color.primary.opacity(0.08),
+                    lineWidth: 1
+                )
+        )
+        .contextMenu {
+            Button("Remove widget", role: .destructive, action: onRemove)
+        }
+    }
+
+    private func actionButton(_ action: WidgetAction) -> some View {
+        let isRunning = runningActionID == action.id
+        let style = action.style ?? .default
+        let fg: Color = style == .danger ? .red : (style == .primary ? .white : .primary)
+        let bg: Color = style == .danger
+            ? Color.red.opacity(0.14)
+            : (style == .primary ? Color.accentColor : Color.primary.opacity(0.08))
+
+        return Button {
+            onRunAction(action)
+        } label: {
+            HStack(spacing: 4) {
+                if isRunning {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else if let icon = action.icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                Text(action.label)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(fg)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(bg, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(isRunning)
+    }
+
+    private func relativeAge(from date: Date, to now: Date) -> String {
+        let sec = max(0, Int(now.timeIntervalSince(date)))
+        if sec < 60 { return "now" }
+        if sec < 3600 { return "\(sec / 60)m" }
+        if sec < 86400 { return "\(sec / 3600)h" }
+        return "\(sec / 86400)d"
+    }
+}

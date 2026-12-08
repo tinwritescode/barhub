@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tinwritescode/barhub/blob/main/docs/widget-schema.json",
+  "title": "BarHub Widget Payload",
+  "type": "object",
+  "required": ["id", "title", "status"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,64}$",
+      "description": "Unique widget identifier (used as filename and HTTP route id)."
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "subtitle": { "type": "string" },
+    "icon": {
+      "type": "string",
+      "description": "Apple SF Symbol name (e.g. eye.circle, network, terminal, bolt.fill)."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ok", "running", "warning", "error", "paused", "stale"]
+    },
+    "badge": { "type": "string" },
+    "priority": {
+      "type": "integer",
+      "description": "Higher priority cards appear nearer the top."
+    },
+    "summary": { "type": "string" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "ttlSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Marks widget stale if older than ttlSeconds (ignored when paused)."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "badge": { "type": "string" },
+          "status": { "type": "string", "enum": ["ok", "running", "warning", "error", "paused", "stale"] },
+          "url": { "type": "string", "format": "uri" },
+          "action": { "$ref": "#/$defs/action" }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/action" }
+    }
+  },
+  "$defs": {
+    "action": {
+      "type": "object",
+      "required": ["label", "kind"],
+      "properties": {
+        "label": { "type": "string" },
+        "icon": { "type": "string" },
+        "style": { "type": "string", "enum": ["default", "primary", "danger"] },
+        "kind": { "type": "string", "enum": ["open_url", "open_path", "command", "http_post"] },
+        "url": { "type": "string" },
+        "path": { "type": "string" },
+        "command": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "cwd": { "type": "string" },
+        "body": { "type": "string" }
+      }
+    }
+  }
+}
