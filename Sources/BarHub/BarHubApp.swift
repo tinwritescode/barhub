@@ -11,6 +11,12 @@ final class BarHubAppDelegate: NSObject, NSApplicationDelegate {
     private var httpServer: LocalHTTPServer!
     private var pluginRunner: PluginRunner!
     private let hotKey = GlobalHotKey()
+    private var keyMonitor: Any?
+
+    private static func popoverSize(for zoom: Double) -> NSSize {
+        let d = ZoomLevel.dimensions(for: zoom)
+        return NSSize(width: d.width, height: d.height)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = BarHubConfig.load()
@@ -21,7 +27,10 @@ final class BarHubAppDelegate: NSObject, NSApplicationDelegate {
         vm = HubViewModel(
             store: store,
             onRefreshPlugins: { [weak self] in self?.pluginRunner.runAllNow() },
-            onSummaryChange: { [weak self] summary in self?.updateStatusItem(summary) }
+            onSummaryChange: { [weak self] summary in self?.updateStatusItem(summary) },
+            onZoomChange: { [weak self] zoom in
+                self?.popover?.contentSize = Self.popoverSize(for: zoom)
+            }
         )
 
         let router = BarHubRouter(store: store) { [weak self] in
@@ -34,7 +43,7 @@ final class BarHubAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         popover = NSPopover()
-        popover.contentSize = NSSize(width: 420, height: 560)
+        popover.contentSize = Self.popoverSize(for: vm.zoom)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(
@@ -58,9 +67,28 @@ final class BarHubAppDelegate: NSObject, NSApplicationDelegate {
         hotKey.registerCmdShiftB { [weak self] in
             self?.togglePopover()
         }
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let chars = event.charactersIgnoringModifiers ?? ""
+            if let cmd = ZoomCommand.match(
+                characters: chars,
+                keyCode: event.keyCode,
+                control: flags.contains(.control),
+                command: flags.contains(.command),
+                option: flags.contains(.option)
+            ) {
+                self.vm.applyZoom(cmd)
+                return nil
+            }
+            return event
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
         hotKey.unregister()
         watcher?.stop()
         pluginRunner?.stop()

@@ -7,6 +7,7 @@ public enum BarHubPaths {
     public static var stateDir: URL { home.appendingPathComponent(".local/state/barhub", isDirectory: true) }
     public static var widgetsDir: URL { stateDir.appendingPathComponent("widgets", isDirectory: true) }
     public static var serverInfoFile: URL { stateDir.appendingPathComponent("server.json") }
+    public static var prefsFile: URL { stateDir.appendingPathComponent("prefs.json") }
     public static var logFile: URL { stateDir.appendingPathComponent("barhub.log") }
 }
 

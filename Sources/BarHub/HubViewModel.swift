@@ -12,19 +12,27 @@ final class HubViewModel: ObservableObject {
     @Published var toast: (text: String, isError: Bool)?
     @Published var serverPort: Int?
     @Published var now: Date = Date()
+    @Published var zoom: Double
 
     let store: FileWidgetStore
+    private let prefsStore: PreferencesStore
     private let onRefreshPlugins: () -> Void
     private let onSummaryChange: (AggregateSummary) -> Void
+    private let onZoomChange: (Double) -> Void
 
     init(
         store: FileWidgetStore,
+        prefsStore: PreferencesStore = PreferencesStore(),
         onRefreshPlugins: @escaping () -> Void,
-        onSummaryChange: @escaping (AggregateSummary) -> Void
+        onSummaryChange: @escaping (AggregateSummary) -> Void,
+        onZoomChange: @escaping (Double) -> Void
     ) {
         self.store = store
+        self.prefsStore = prefsStore
+        self.zoom = prefsStore.load().zoom
         self.onRefreshPlugins = onRefreshPlugins
         self.onSummaryChange = onSummaryChange
+        self.onZoomChange = onZoomChange
     }
 
     var aggregate: AggregateSummary {
@@ -59,6 +67,20 @@ final class HubViewModel: ObservableObject {
         _ = try? store.delete(id: id)
         reload()
         showToast("Removed \(id)", isError: false)
+    }
+
+    func applyZoom(_ command: ZoomCommand) {
+        let next: Double
+        switch command {
+        case .zoomIn: next = ZoomLevel.zoomIn(zoom)
+        case .zoomOut: next = ZoomLevel.zoomOut(zoom)
+        case .reset: next = ZoomLevel.defaultZoom
+        }
+        guard next != zoom else { return }
+        zoom = next
+        try? prefsStore.save(HubPreferences(zoom: next))
+        onZoomChange(next)
+        showToast("Zoom \(ZoomLevel.percentLabel(next))", isError: false)
     }
 
     func execute(_ action: WidgetAction) {
