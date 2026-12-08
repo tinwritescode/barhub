@@ -7,7 +7,7 @@ Too many background scripts, agents, and dev utilities spawn their own menu bar 
 ## Features
 
 - **One icon on the menu bar** — aggregates status across all widgets (`ok`, `running`, `warning`, `error`, `stale`, `paused`) with an attention counter badge.
-- **Native SwiftUI Popover (`⌘⇧B`)** — search/filter widgets & items, collapsible cards, clickable links, inline action buttons with loading feedback.
+- **Native SwiftUI Popover (`⌘⇧B`)** — search/filter widgets & items, collapsible cards, clickable links, inline action buttons with loading feedback, and persistent zoom (`⌃+` / `⌃-` / `⌃0` or `⌘+` / `⌘-` / `⌘0`, saved to `~/.local/state/barhub/prefs.json`).
 - **Three ways to integrate (Open API v1):**
   1. **Atomic JSON file drop** — write `~/.local/state/barhub/widgets/<id>.json` (watched in realtime, survives restarts).
   2. **Localhost HTTP API** — `PUT/GET/DELETE http://127.0.0.1:47821/v1/widgets/<id>` + `GET /v1/health` (loopback-only).

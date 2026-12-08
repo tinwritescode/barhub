@@ -102,4 +102,58 @@ final class BarHubCoreTests: XCTestCase {
         XCTAssertEqual(delResp.status, 200)
         XCTAssertEqual(router.handle(HTTPRequest(method: "GET", path: "/v1/widgets/demo")).status, 404)
     }
+
+    func testZoomLevelStepsClampAndFormatCleanly() {
+        XCTAssertEqual(ZoomLevel.defaultZoom, 1.0)
+        XCTAssertEqual(ZoomLevel.zoomIn(1.0), 1.1)
+        XCTAssertEqual(ZoomLevel.zoomIn(1.1), 1.2)
+        XCTAssertEqual(ZoomLevel.zoomOut(1.0), 0.9)
+        XCTAssertEqual(ZoomLevel.zoomIn(ZoomLevel.maxZoom), ZoomLevel.maxZoom)
+        XCTAssertEqual(ZoomLevel.zoomOut(ZoomLevel.minZoom), ZoomLevel.minZoom)
+        XCTAssertEqual(ZoomLevel.clamped(9.9), ZoomLevel.maxZoom)
+        XCTAssertEqual(ZoomLevel.clamped(0.1), ZoomLevel.minZoom)
+        XCTAssertEqual(ZoomLevel.percentLabel(1.2), "120%")
+
+        // Stepping down to minZoom and back up lands cleanly on 1.0 (100%).
+        var z = ZoomLevel.defaultZoom
+        for _ in 0..<5 { z = ZoomLevel.zoomOut(z) }
+        XCTAssertEqual(z, ZoomLevel.minZoom)
+        for _ in 0..<3 { z = ZoomLevel.zoomIn(z) }
+        XCTAssertEqual(z, ZoomLevel.defaultZoom)
+    }
+
+    func testZoomCommandMatchesCtrlAndCmdWithoutHijackingPlainTyping() {
+        XCTAssertEqual(ZoomCommand.match(characters: "=", keyCode: 24, control: true, command: false, option: false), .zoomIn)
+        XCTAssertEqual(ZoomCommand.match(characters: "+", keyCode: 24, control: true, command: false, option: false), .zoomIn)
+        XCTAssertEqual(ZoomCommand.match(characters: "+", keyCode: 69, control: true, command: false, option: false), .zoomIn)
+        XCTAssertEqual(ZoomCommand.match(characters: "-", keyCode: 27, control: true, command: false, option: false), .zoomOut)
+        XCTAssertEqual(ZoomCommand.match(characters: "-", keyCode: 78, control: true, command: false, option: false), .zoomOut)
+        XCTAssertEqual(ZoomCommand.match(characters: "0", keyCode: 29, control: true, command: false, option: false), .reset)
+        XCTAssertEqual(ZoomCommand.match(characters: "=", keyCode: 24, control: false, command: true, option: false), .zoomIn)
+        XCTAssertEqual(ZoomCommand.match(characters: "-", keyCode: 27, control: false, command: true, option: false), .zoomOut)
+        XCTAssertEqual(ZoomCommand.match(characters: "0", keyCode: 29, control: false, command: true, option: false), .reset)
+
+        // Plain typing in search box or Option-modified keys must never trigger zoom.
+        XCTAssertNil(ZoomCommand.match(characters: "-", keyCode: 27, control: false, command: false, option: false))
+        XCTAssertNil(ZoomCommand.match(characters: "=", keyCode: 24, control: false, command: false, option: false))
+        XCTAssertNil(ZoomCommand.match(characters: "0", keyCode: 29, control: false, command: false, option: false))
+        XCTAssertNil(ZoomCommand.match(characters: "-", keyCode: 27, control: true, command: false, option: true))
+        XCTAssertNil(ZoomCommand.match(characters: "a", keyCode: 0, control: true, command: false, option: false))
+    }
+
+    func testPreferencesStorePersistsAndClampsZoom() throws {
+        let prefsFile = tmpDir.appendingPathComponent("prefs.json")
+        let store = PreferencesStore(fileURL: prefsFile)
+        XCTAssertEqual(store.load().zoom, ZoomLevel.defaultZoom)
+
+        try store.save(HubPreferences(zoom: 1.3))
+        XCTAssertEqual(store.load().zoom, 1.3)
+
+        // Corrupt or out-of-bounds files recover safely.
+        try Data("{\"zoom\": 42.0}".utf8).write(to: prefsFile)
+        XCTAssertEqual(store.load().zoom, ZoomLevel.maxZoom)
+
+        try Data("not-json".utf8).write(to: prefsFile)
+        XCTAssertEqual(store.load().zoom, ZoomLevel.defaultZoom)
+    }
 }
